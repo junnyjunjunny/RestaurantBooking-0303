@@ -6,35 +6,12 @@ import schedule
 from schedule import Customer, Schedule
 from communication import SmsSender, MailSender
 from booking_scheduler import BookingScheduler
-from test_communication import TestableSmsSender, TestableMailSender
 
 NOT_ON_THE_HOUR = datetime.strptime("2021/03/26 09:03", "%Y/%m/%d %H:%M")
 ON_THE_HOUR = datetime.strptime("2021/03/26 09:00", "%Y/%m/%d %H:%M")
 
 UNDER_CAPACITY = 1
 CAPACITY_PER_HOUR = 3
-
-class TestableBookingScheduler(BookingScheduler):
-    def __init__(self, capacity_per_hour, date_time : str):
-        super().__init__(capacity_per_hour)
-        self._date_time = date_time
-
-    def get_now(self):
-        return datetime.strptime(self._date_time, "%Y/%m/%d %H:%M")
-
-class SundayBookingScheduler(BookingScheduler):
-    def __init__(self, capacity_per_hour):
-        super().__init__(capacity_per_hour)
-
-    def get_now(self):
-        return datetime.strptime("2026/06/28 09:00", "%Y/%m/%d %H:%M")
-
-class MondayBookingScheduler(BookingScheduler):
-    def __init__(self, capacity_per_hour):
-        super().__init__(capacity_per_hour)
-
-    def get_now(self):
-        return datetime.strptime("2026/06/29 09:00", "%Y/%m/%d %H:%M")
 
 @pytest.fixture
 def customer(mocker):
@@ -54,17 +31,17 @@ def booking_scheduler():
 
 
 @pytest.fixture
-def booking_scheduler_with_sms_mock():
+def booking_scheduler_with_sms_mock(mocker):
     booking_scheduler = BookingScheduler(CAPACITY_PER_HOUR)
-    testable_sms_sender = TestableSmsSender()
+    testable_sms_sender = mocker.Mock()
     booking_scheduler.set_sms_sender(testable_sms_sender)
     return booking_scheduler, testable_sms_sender
 
 
 @pytest.fixture
-def booking_scheduler_with_mail_mock():
+def booking_scheduler_with_mail_mock(mocker):
     booking_scheduler = BookingScheduler(CAPACITY_PER_HOUR)
-    testable_mail_sender = TestableMailSender()
+    testable_mail_sender = mocker.Mock()
     booking_scheduler.set_mail_sender(testable_mail_sender)
     return booking_scheduler, testable_mail_sender
 
@@ -124,7 +101,7 @@ def test_예약완료시_SMS는_무조건_발송(booking_scheduler_with_sms_mock
     booking_scheduler.add_schedule(schedule)
 
     # assert
-    assert sms_mock.send_called
+    sms_mock.send.assert_called()
 
 
 def test_이메일이_없는_경우에는_이메일_미발송(booking_scheduler_with_mail_mock, customer):
@@ -136,7 +113,7 @@ def test_이메일이_없는_경우에는_이메일_미발송(booking_scheduler_
     booking_scheduler.add_schedule(schedule)
 
     # assert
-    assert mail_mock.send_mail_called == 0
+    mail_mock.send_mail.assert_not_called()
 
 
 def test_이메일이_있는_경우에는_이메일_발송(booking_scheduler_with_mail_mock, customer_with_email):
@@ -148,12 +125,16 @@ def test_이메일이_있는_경우에는_이메일_발송(booking_scheduler_wit
     booking_scheduler.add_schedule(schedule)
 
     # assert
-    assert mail_mock.send_mail_called == 1
+    mail_mock.send_mail.assert_called_once()
 
 
-def test_현재날짜가_일요일인_경우_예약불가_예외처리(booking_scheduler, customer):
+def test_현재날짜가_일요일인_경우_예약불가_예외처리(mocker, booking_scheduler, customer):
     #arrange
-    booking_scheduler = TestableBookingScheduler(CAPACITY_PER_HOUR, "2026/06/28 09:00")
+    mock_get_now = mocker.patch(
+        'booking_scheduler.BookingScheduler.get_now',
+        return_value=datetime.strptime("2026/06/28 09:00", "%Y/%m/%d %H:%M")
+    )
+    booking_scheduler = BookingScheduler(CAPACITY_PER_HOUR)
     schedule = Schedule(ON_THE_HOUR, UNDER_CAPACITY, customer)
 
     #act and assert
@@ -161,9 +142,13 @@ def test_현재날짜가_일요일인_경우_예약불가_예외처리(booking_s
         booking_scheduler.add_schedule(schedule)
 
 
-def test_현재날짜가_일요일이_아닌경우_예약가능(customer):
+def test_현재날짜가_일요일이_아닌경우_예약가능(mocker, customer):
     # arrange
-    booking_scheduler = TestableBookingScheduler(CAPACITY_PER_HOUR, "2026/06/29 09:00")
+    mock_get_now = mocker.patch(
+        'booking_scheduler.BookingScheduler.get_now',
+        return_value=datetime.strptime("2026/06/29 09:00", "%Y/%m/%d %H:%M")
+    )
+    booking_scheduler = BookingScheduler(CAPACITY_PER_HOUR)
     schedule = Schedule(ON_THE_HOUR, UNDER_CAPACITY, customer)
 
     # act
